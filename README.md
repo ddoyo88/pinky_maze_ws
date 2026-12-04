@@ -16,9 +16,17 @@ source install/setup.bash
 
 ## 자동 미로 풀이 (한 번에 실행)
 ```bash
-ros2 launch maze_solver maze_auto.launch.py
+ros2 launch maze_solver maze_auto.launch.py                  # 모드 1: 칸 단위 플러드필
+ros2 launch maze_solver maze_auto.launch.py mode:=frontier   # 모드 2: 프런티어 탐색 + Nav2 + 카메라
 ```
-MuJoCo 3D 뷰어 + slam_toolbox + 미로 풀이 노드 + Qt UI 창이 함께 뜨고, 3초 후 자동 출발한다.
+MuJoCo 3D 뷰어 + slam_toolbox + 풀이 노드 + Qt UI 창이 함께 뜨고, 몇 초 후 자동 출발한다.
+
+| | 모드 1 `flood` | 모드 2 `frontier` |
+|---|---|---|
+| 미리 아는 것 | 칸 크기·미로 크기·도착 칸 위치 | 없음 |
+| 길 찾기 | 칸 중앙에서 라이다로 벽 4개 확인 → 플러드필 | SLAM 맵의 프런티어(아는 빈 곳과 모르는 곳의 경계)로 Nav2 이동 |
+| 도착 판단 | 도착 칸에 들어가면 | 카메라로 초록 바닥을 찾아 그 위에 서면 |
+| 미로 모양 | 격자형만 | 아무 모양 |
 
 | 옵션 | 기본값 | 설명 |
 |---|---|---|
@@ -26,6 +34,7 @@ MuJoCo 3D 뷰어 + slam_toolbox + 미로 풀이 노드 + Qt UI 창이 함께 뜨
 | `world` | `worlds/maze4.world` | 미로 월드 |
 | `rows` `cols` `cell` | 4 4 0.5 | 미로 칸 수와 칸 크기(m) |
 | `goal_row` `goal_col` | 3 3 | 도착 칸 |
+| `mode` | `flood` | `flood` = 모드 1, `frontier` = 모드 2 |
 | `viewer` `gui` | `true` | MuJoCo 창 / Qt 창 |
 
 ### 동작 방식 (플러드필, `src/maze_solver/maze_solver/solver.py`)
@@ -38,7 +47,21 @@ MuJoCo 3D 뷰어 + slam_toolbox + 미로 풀이 노드 + Qt UI 창이 함께 뜨
 
 위치는 시뮬레이터 정답이 아니라 SLAM(TF `map → base_footprint`)을 쓴다. 출발 칸 중심 = 맵 원점, 로봇은 +x를 보고 시작한다.
 
+### 모드 2: 프런티어 탐색 (`src/maze_solver/maze_solver/explorer.py`)
+1. SLAM 맵에서 **아는 빈 칸 중 모르는 칸과 맞닿은 칸**(프런티어)을 찾는다. 맵 가장자리는 모르는 칸으로 간주하고,
+   벽 바로 옆(라이다 틈)과 로봇 주변 0.25 m(라이다 사각지대)는 제외한다. 붙어 있는 칸끼리 묶고 10 cm 미만은 버린다.
+2. 묶음마다 로봇이 들어갈 수 있는 가장 넓은 칸을 목표로 잡고, 아는 빈 공간 위 경로 길이(BFS)가 가장 짧은 것을 Nav2로 보낸다.
+3. 목표 근처가 다 보여서 프런티어가 사라지면 바로 다음 목표로 바꾼다. 2번 실패한 곳이나 가 봐도 그대로인 곳은 제외(✕).
+4. 카메라 영상에서 초록(HSV)을 찾아 바닥면에 투영해 위치를 추정하고, 보이면 그 위치로 가서 멈춘다.
+5. 프런티어가 3초 연속 없으면 "다 탐색했지만 못 찾음"으로 끝난다.
+
+"처음부터 다시"는 출발 자세로 돌아가 `/slam_toolbox/reset`으로 맵을 지우고 다시 탐색한다.
+서비스: `/maze_explorer/{start,pause,restart}` · 상태: `/maze_explorer/state`(JSON)
+
 ### UI 창 (`src/maze_solver/maze_solver/gui.py`)
+모드 2에서는 SLAM 맵 위에 프런티어(보라, 번호 = 가까운 순서), 현재 목표(노랑 원), Nav2 경로(초록 점선),
+카메라 추정 도착 위치(초록 사각형)를 그리고, 카메라 영상의 초록 영역에 노란 테두리를 친다. 모드 1은 아래와 같다.
+
 - 미로: 출발 칸(빨강)·도착 칸(초록), 확인된 벽, 칸별 남은 거리, 지나온 궤적, 확인된 최단 경로, SLAM 맵, 라이다 점
 - 오른쪽: 전방 카메라, 상태·현재 칸·이동 수·경과 시간·위치·속도·라이다 거리
 - 버튼: **⟲ 처음부터 다시 시작**(출발점 복귀 → 기억 초기화 → 재탐색), 시작, 일시정지, 벽 정보 초기화,
@@ -53,8 +76,8 @@ ROS 인터페이스: `/maze_solver/state`(JSON) · 서비스 `/maze_solver/{star
 | `worlds/maze4.world` | 위를 변환한 SDF. 출발(빨강)·도착(초록) 바닥 타일 포함 (충돌·라이다 없음) |
 | `worlds/yaml_to_sdf.py` | 변환 스크립트: `python3 worlds/yaml_to_sdf.py worlds/maze4.yaml worlds/maze4.world` |
 | `maps/maze4.yaml/.pgm` | SLAM으로 만든 맵 (Nav2용) |
-| `params/maze_mapper_params.yaml` | 미로용 slam_toolbox: 해상도 2cm, 루프 클로저 끔 (통로가 비슷해 오정합) |
-| `params/maze_nav2_params.yaml` | 미로용 Nav2: Smac2D 플래너, lookahead 0.2m, 도착 허용 8cm, AMCL sigma_hit 0.05 |
+| `params/maze_mapper_params.yaml` | 미로용 slam_toolbox: 해상도 2cm, 루프 클로저 끔 (통로가 비슷해 오정합), 맵 갱신 1초 |
+| `params/maze_nav2_params.yaml` | 미로용 Nav2: Smac2D 플래너, lookahead 0.2m, 도착 허용 8cm, AMCL sigma_hit 0.05, BT 서버 대기 200ms |
 
 ## 그 밖의 실행 방법
 ```bash

@@ -3,7 +3,7 @@
 <package format="3">
   <name>maze_solver</name>
   <version>0.1.0</version>
-  <description>Autonomous cell-based maze solver (flood fill) for Pinky with a PyQt5 window.</description>
+  <description>Autonomous maze solving for Pinky: mode 1 cell flood fill, mode 2 frontier exploration + Nav2, with a PyQt5 window.</description>
   <maintainer email="dev@example.com">logan</maintainer>
   <license>Apache-2.0</license>
 
@@ -17,7 +17,10 @@
   <exec_depend>slam_toolbox</exec_depend>
   <exec_depend>pinky_mujoco</exec_depend>
   <exec_depend>pinky_navigation</exec_depend>
+  <exec_depend>nav2_msgs</exec_depend>
+  <exec_depend>action_msgs</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
   <exec_depend>python3-pyqt5</exec_depend>
 
   <export>

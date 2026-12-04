@@ -22,6 +22,7 @@ setup(
         'console_scripts': [
             'solver = maze_solver.solver:main',
             'gui = maze_solver.gui:main',
+            'explorer = maze_solver.explorer:main',
         ],
     },
 )
