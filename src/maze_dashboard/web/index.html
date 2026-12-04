@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pinky Maze Dashboard</title>
+<style>
+  :root {
+    --bg: #0f1216; --panel: #171b21; --panel2: #1d222a; --line: #2a313b;
+    --text: #e6e9ee; --muted: #8b95a3; --accent: #4cc2ff; --ok: #3ecf8e; --warn: #f5b942; --bad: #ff5d5d;
+    --scan: #ff4d6d; --path: #3ecf8e; --robot: #4cc2ff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 13px/1.4 system-ui, -apple-system, "Noto Sans KR", sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 18px;
+           border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+  .pill { padding: 2px 10px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line);
+          color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .pill.ok { color: var(--ok); border-color: #2a5b46; } .pill.bad { color: var(--bad); border-color: #6b2f2f; }
+  .pill.warn { color: var(--warn); border-color: #6b5427; } .pill.info { color: var(--accent); border-color: #24526b; }
+  .spacer { flex: 1; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 14px; padding: 14px; height: calc(100vh - 47px); }
+  .col { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .card h2 { margin: 0 0 10px; font-size: 12px; font-weight: 600; color: var(--muted);
+             text-transform: uppercase; letter-spacing: .6px; display: flex; align-items: center; gap: 8px; }
+  .card h2 .spacer { flex: 1; }
+  #mapCard { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  #mapWrap { flex: 1; position: relative; min-height: 0; background: #0b0d10; border-radius: 8px; overflow: hidden; }
+  #map { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+  #mapHint { position: absolute; left: 10px; bottom: 8px; color: var(--muted); font-size: 12px; pointer-events: none; }
+  #mapCoord { position: absolute; right: 10px; bottom: 8px; color: var(--muted); font-size: 12px;
+              font-variant-numeric: tabular-nums; pointer-events: none; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 7px;
+           padding: 6px 12px; font: inherit; cursor: pointer; user-select: none; }
+  button:hover { border-color: #3c4654; } button:active { transform: translateY(1px); }
+  button.on { background: #173246; border-color: var(--accent); color: var(--accent); }
+  button.danger { background: #3a1818; border-color: #6b2f2f; color: #ffb3b3; }
+  input[type=text] { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 7px;
+                     padding: 6px 8px; font: inherit; width: 120px; }
+  .legend { display: flex; gap: 12px; color: var(--muted); font-size: 12px; margin-left: auto; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  #cam { width: 100%; aspect-ratio: 16 / 9; background: #0b0d10; border-radius: 8px; display: block; object-fit: contain; }
+  .grid { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-variant-numeric: tabular-nums; }
+  .grid .k { color: var(--muted); } .grid .v { text-align: right; }
+  .sect { color: var(--accent); font-size: 11px; margin: 8px 0 4px; text-transform: uppercase; letter-spacing: .5px; }
+  .sect:first-child { margin-top: 0; }
+  #sensors { overflow: auto; flex: 1; min-height: 0; }
+  .radar { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 26px); gap: 3px;
+           text-align: center; font-variant-numeric: tabular-nums; margin: 4px 0 2px; }
+  .radar div { background: var(--panel2); border-radius: 5px; line-height: 26px; }
+  .radar .c { background: transparent; color: var(--muted); font-size: 11px; }
+  .near { color: var(--bad); font-weight: 600; } .mid { color: var(--warn); }
+  .rates { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .rates div { background: var(--panel2); border-radius: 5px; padding: 3px 6px; display: flex; justify-content: space-between; }
+  .rates span { color: var(--muted); }
+  .pad { display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(3, 40px); gap: 5px; }
+  .pad button { padding: 0; font-size: 16px; }
+  .teleop { display: flex; gap: 16px; align-items: center; }
+  .sliders { flex: 1; display: grid; gap: 6px; }
+  .sliders label { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  #events { font-size: 12px; color: var(--muted); max-height: 90px; overflow: auto; }
+  #events div b { color: var(--text); font-weight: 400; }
+  #toast { position: fixed; right: 18px; bottom: 18px; background: var(--panel2); border: 1px solid var(--line);
+           padding: 10px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; height: auto; } #mapWrap { height: 70vh; flex: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pinky Maze Dashboard</h1>
+  <span id="conn" class="pill">연결 중…</span>
+  <span id="frame" class="pill">frame —</span>
+  <span id="navPill" class="pill">Nav2 대기</span>
+  <span class="spacer"></span>
+  <span id="clock" class="pill">t = —</span>
+</header>
+
+<main>
+  <section class="col">
+    <div class="card" id="mapCard">
+      <h2>맵 · 라이다 · 경로</h2>
+      <div class="toolbar">
+        <button id="modeGoal" class="on" title="클릭: 위치, 드래그: 방향">목표 지정</button>
+        <button id="modeInit" title="AMCL 초기 위치 (클릭 후 드래그로 방향)">초기 위치</button>
+        <button id="gtBtn" title="시뮬레이터 실제 위치(/ground_truth)로 AMCL 초기화" style="display:none">실제 위치로 맞춤</button>
+        <button id="cancelBtn">목표 취소</button>
+        <button id="fitBtn">화면 맞춤</button>
+        <span style="width:8px"></span>
+        <input id="mapName" type="text" value="maze_map" title="저장할 맵 이름">
+        <button id="saveBtn">맵 저장</button>
+        <div class="legend">
+          <span><i style="background:var(--scan)"></i>라이다</span>
+          <span><i style="background:var(--path)"></i>경로</span>
+          <span><i style="background:var(--robot)"></i>로봇</span>
+          <span><i style="background:#f5b942"></i>목표</span>
+        </div>
+      </div>
+      <div id="mapWrap">
+        <canvas id="map"></canvas>
+        <div id="mapHint">클릭 = 위치 · 드래그 = 방향 · 휠 = 확대/축소 · 우클릭 드래그 = 이동</div>
+        <div id="mapCoord"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="col">
+    <div class="card">
+      <h2>전방 카메라 <span class="spacer"></span><span id="camHz" class="pill">— Hz</span></h2>
+      <img id="cam" alt="camera" src="/stream.mjpg">
+    </div>
+
+    <div class="card" id="sensors">
+      <h2>센서</h2>
+      <div class="sect">라이다 (로봇 기준 ±10°, m)</div>
+      <div class="radar">
+        <div class="c"></div><div id="rFront">—</div><div class="c"></div>
+        <div id="rLeft">—</div><div class="c" id="rMin">최소 —</div><div id="rRight">—</div>
+        <div class="c"></div><div id="rBack">—</div><div class="c"></div>
+      </div>
+      <div class="sect">위치</div>
+      <div class="grid">
+        <span class="k" id="poseLabel">추정 위치</span><span class="v" id="pose">—</span>
+        <span class="k">오도메트리</span><span class="v" id="odom">—</span>
+        <span class="k">시뮬 실제 위치</span><span class="v" id="gt">—</span>
+        <span class="k">추정 오차</span><span class="v" id="err">—</span>
+      </div>
+      <div class="sect">속도 · 바퀴</div>
+      <div class="grid">
+        <span class="k">선속도 / 각속도</span><span class="v" id="vel">—</span>
+        <span class="k">명령 (cmd_vel)</span><span class="v" id="cmd">—</span>
+        <span class="k">바퀴 L / R</span><span class="v" id="wheels">—</span>
+        <span class="k">바퀴 누적 회전</span><span class="v" id="wheelPos">—</span>
+      </div>
+      <div class="sect">Nav2</div>
+      <div class="grid">
+        <span class="k">상태</span><span class="v" id="navState">—</span>
+        <span class="k">목표</span><span class="v" id="navGoal">—</span>
+        <span class="k">남은 거리 / 예상</span><span class="v" id="navDist">—</span>
+        <span class="k">주행 시간 / 복구</span><span class="v" id="navTime">—</span>
+      </div>
+      <div class="sect">토픽 수신 (Hz)</div>
+      <div class="rates" id="rates"></div>
+    </div>
+
+    <div class="card">
+      <h2>수동 조작 <span class="spacer"></span><span style="text-transform:none;letter-spacing:0">WASD / 방향키 · Space 정지</span></h2>
+      <div class="teleop">
+        <div class="pad">
+          <button data-d="fl">↖</button><button data-d="f">▲</button><button data-d="fr">↗</button>
+          <button data-d="l">⟲</button><button id="stopBtn" class="danger">■</button><button data-d="r">⟳</button>
+          <span></span><button data-d="b">▼</button><span></span>
+        </div>
+        <div class="sliders">
+          <label>선속도 <b id="vVal">0.15 m/s</b></label>
+          <input id="vSlider" type="range" min="0.05" max="0.25" step="0.01" value="0.15">
+          <label>회전속도 <b id="wVal">1.0 rad/s</b></label>
+          <input id="wSlider" type="range" min="0.2" max="1.5" step="0.1" value="1.0">
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>이벤트</h2>
+      <div id="events"></div>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (v, d = 2) => (v === null || v === undefined || !isFinite(v)) ? '—' : Number(v).toFixed(d);
+const deg = (r) => (r === null || r === undefined) ? '—' : (r * 180 / Math.PI).toFixed(0) + '°';
+let S = null;            // latest state
+let mode = 'goal';       // goal | init
+let mapImg = null, mapVer = -1;
+let view = null;         // {cx, cy, scale} world centre + px/m
+let userView = false;    // user zoomed/panned
+let drag = null;         // {x, y, cx, cy} world start + current canvas px
+let pan = null;
+let failCount = 0;
+
+function toast(msg, ok = true) {
+  const t = $('toast'); t.textContent = msg; t.style.borderColor = ok ? '#2a5b46' : '#6b2f2f';
+  t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600);
+}
+async function post(url, body = {}) {
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return await r.json();
+  } catch (e) { return { ok: false, msg: String(e) }; }
+}
+
+// ------------------------------------------------------------------ map canvas
+const cv = $('map'), ctx = cv.getContext('2d');
+function resize() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+new ResizeObserver(() => { resize(); if (!userView) fitView(); draw(); }).observe($('mapWrap'));
+
+function bounds() {
+  if (S && S.map) {
+    const m = S.map; return { x0: m.ox, y0: m.oy, x1: m.ox + m.w * m.res, y1: m.oy + m.h * m.res };
+  }
+  const p = (S && S.pose) || { x: 0, y: 0 };
+  return { x0: p.x - 1.5, y0: p.y - 1.5, x1: p.x + 1.5, y1: p.y + 1.5 };
+}
+function fitView() {
+  const b = bounds(), r = cv.getBoundingClientRect(), pad = 30;
+  const scale = Math.min((r.width - 2 * pad) / (b.x1 - b.x0), (r.height - 2 * pad) / (b.y1 - b.y0));
+  view = { cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2, scale: Math.max(scale, 10) };
+}
+function w2c(x, y) {
+  const r = cv.getBoundingClientRect();
+  return [r.width / 2 + (x - view.cx) * view.scale, r.height / 2 - (y - view.cy) * view.scale];
+}
+function c2w(px, py) {
+  const r = cv.getBoundingClientRect();
+  return [view.cx + (px - r.width / 2) / view.scale, view.cy - (py - r.height / 2) / view.scale];
+}
+
+function drawGrid() {
+  const r = cv.getBoundingClientRect();
+  const [x0, y1] = c2w(0, 0), [x1, y0] = c2w(r.width, r.height);
+  const step = view.scale > 120 ? 0.5 : 1.0;
+  ctx.strokeStyle = '#1a1f26'; ctx.lineWidth = 1; ctx.beginPath();
+  for (let x = Math.floor(x0 / step) * step; x <= x1; x += step) { const [cx] = w2c(x, 0); ctx.moveTo(cx, 0); ctx.lineTo(cx, r.height); }
+  for (let y = Math.floor(y0 / step) * step; y <= y1; y += step) { const [, cy] = w2c(0, y); ctx.moveTo(0, cy); ctx.lineTo(r.width, cy); }
+  ctx.stroke();
+  // origin axes
+  const [ox, oy] = w2c(0, 0);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#ff5d5d88'; ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + 0.2 * view.scale, oy); ctx.stroke();
+  ctx.strokeStyle = '#3ecf8e88'; ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox, oy - 0.2 * view.scale); ctx.stroke();
+}
+
+function arrow(x, y, yaw, len, color, width = 2) {
+  const [px, py] = w2c(x, y);
+  const ex = px + Math.cos(yaw) * len, ey = py - Math.sin(yaw) * len;
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = width;
+  ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(ex, ey); ctx.stroke();
+  const a = Math.atan2(ey - py, ex - px);
+  ctx.beginPath(); ctx.moveTo(ex, ey);
+  ctx.lineTo(ex - 9 * Math.cos(a - 0.45), ey - 9 * Math.sin(a - 0.45));
+  ctx.lineTo(ex - 9 * Math.cos(a + 0.45), ey - 9 * Math.sin(a + 0.45));
+  ctx.closePath(); ctx.fill();
+}
+
+function drawRobot(p, color, ghost = false) {
+  const [px, py] = w2c(p.x, p.y), s = view.scale;
+  ctx.save(); ctx.translate(px, py); ctx.rotate(-p.yaw);
+  ctx.globalAlpha = ghost ? 0.45 : 1;
+  ctx.fillStyle = ghost ? 'transparent' : color + '33'; ctx.strokeStyle = color; ctx.lineWidth = ghost ? 1.5 : 2;
+  ctx.setLineDash(ghost ? [4, 3] : []);
+  ctx.beginPath(); ctx.rect(-0.06 * s, -0.06 * s, 0.12 * s, 0.12 * s); ctx.fill(); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = color; ctx.beginPath();
+  ctx.moveTo(0.1 * s, 0); ctx.lineTo(0.02 * s, 0.045 * s); ctx.lineTo(0.02 * s, -0.045 * s); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+function draw() {
+  if (!view) return;
+  const r = cv.getBoundingClientRect();
+  ctx.clearRect(0, 0, r.width, r.height);
+  drawGrid();
+  if (S && S.map && mapImg && mapImg.complete) {
+    const m = S.map, [x, y] = w2c(m.ox, m.oy + m.h * m.res);
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = 0.95; ctx.drawImage(mapImg, x, y, m.w * m.res * view.scale, m.h * m.res * view.scale); ctx.globalAlpha = 1;
+  }
+  if (!S) return;
+  // path
+  if (S.path && S.path.length > 1) {
+    ctx.strokeStyle = '#3ecf8e'; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.beginPath();
+    S.path.forEach(([x, y], i) => { const [px, py] = w2c(x, y); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+    ctx.stroke();
+  }
+  // goal
+  const g = S.nav && S.nav.goal;
+  if (g && ['active', 'sending'].includes(S.nav.status)) {
+    const [gx, gy] = w2c(g.x, g.y);
+    ctx.strokeStyle = '#f5b942'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(gx, gy, 0.08 * view.scale, 0, 7); ctx.stroke();
+    arrow(g.x, g.y, g.yaw, 0.15 * view.scale, '#f5b942');
+  }
+  // scan
+  if (S.scan && S.scan.pts && S.scan.frame === S.frame) {
+    ctx.fillStyle = '#ff4d6d';
+    const d = Math.max(2, Math.min(4, view.scale * 0.012));
+    for (const [x, y] of S.scan.pts) { const [px, py] = w2c(x, y); ctx.fillRect(px - d / 2, py - d / 2, d, d); }
+  }
+  // ground truth ghost (sim) and robot
+  if (S.gt && S.frame === 'map') drawRobot(S.gt, '#c9d1d9', true);
+  if (S.pose) drawRobot(S.pose, '#4cc2ff');
+  // drag preview
+  if (drag) {
+    const [wx, wy] = c2w(drag.px, drag.py);
+    const yaw = Math.hypot(wx - drag.x, wy - drag.y) > 0.03 ? Math.atan2(wy - drag.y, wx - drag.x) : 0;
+    arrow(drag.x, drag.y, yaw, 0.2 * view.scale, mode === 'goal' ? '#f5b942' : '#b48cff', 3);
+  }
+}
+
+function canvasXY(e) { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+cv.addEventListener('contextmenu', (e) => e.preventDefault());
+cv.addEventListener('pointerdown', (e) => {
+  const [px, py] = canvasXY(e);
+  cv.setPointerCapture(e.pointerId);
+  if (e.button === 2 || e.button === 1) { pan = { px, py, cx: view.cx, cy: view.cy }; return; }
+  const [x, y] = c2w(px, py); drag = { x, y, px, py }; draw();
+});
+cv.addEventListener('pointermove', (e) => {
+  const [px, py] = canvasXY(e);
+  const [wx, wy] = c2w(px, py); $('mapCoord').textContent = `x ${wx.toFixed(2)}  y ${wy.toFixed(2)}`;
+  if (pan) { view.cx = pan.cx - (px - pan.px) / view.scale; view.cy = pan.cy + (py - pan.py) / view.scale; userView = true; draw(); }
+  else if (drag) { drag.px = px; drag.py = py; draw(); }
+});
+cv.addEventListener('pointerup', async (e) => {
+  if (pan) { pan = null; return; }
+  if (!drag) return;
+  const [px, py] = canvasXY(e), [wx, wy] = c2w(px, py);
+  const yaw = Math.hypot(wx - drag.x, wy - drag.y) > 0.03 ? Math.atan2(wy - drag.y, wx - drag.x) : 0;
+  const body = { x: drag.x, y: drag.y, yaw }; drag = null; draw();
+  if (mode === 'goal') {
+    const r = await post('/api/goal', body); toast(r.ok ? `목표 전송 (${body.x.toFixed(2)}, ${body.y.toFixed(2)})` : r.msg, r.ok);
+  } else {
+    const r = await post('/api/initial_pose', body); toast(r.ok ? '초기 위치 설정' : r.msg, r.ok);
+    setMode('goal');
+  }
+});
+cv.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const [px, py] = canvasXY(e), [wx, wy] = c2w(px, py);
+  view.scale = Math.min(2000, Math.max(10, view.scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+  const [nx, ny] = c2w(px, py); view.cx += wx - nx; view.cy += wy - ny; userView = true; draw();
+}, { passive: false });
+
+function setMode(m) { mode = m; $('modeGoal').classList.toggle('on', m === 'goal'); $('modeInit').classList.toggle('on', m === 'init'); }
+$('modeGoal').onclick = () => setMode('goal');
+$('modeInit').onclick = () => setMode('init');
+$('gtBtn').onclick = async () => { const r = await post('/api/initial_pose_gt'); toast(r.ok ? '실제 위치로 초기화' : r.msg, r.ok); };
+$('fitBtn').onclick =() => { userView = false; fitView(); draw(); };
+$('cancelBtn').onclick = async () => { const r = await post('/api/cancel'); toast(r.ok ? '목표 취소' : '진행 중인 목표가 없습니다', r.ok); };
+$('saveBtn').onclick = async () => {
+  $('saveBtn').disabled = true; $('saveBtn').textContent = '저장 중…';
+  const r = await post('/api/save_map', { name: $('mapName').value.trim() });
+  $('saveBtn').disabled = false; $('saveBtn').textContent = '맵 저장';
+  toast(r.ok ? `저장: ${r.msg}` : `저장 실패: ${r.msg}`, r.ok);
+};
+
+// ------------------------------------------------------------------ teleop
+const dirs = { f: [1, 0], b: [-1, 0], l: [0, 1], r: [0, -1], fl: [1, 1], fr: [1, -1] };
+let held = null, teleTimer = null;
+function speeds() { return [parseFloat($('vSlider').value), parseFloat($('wSlider').value)]; }
+function startDrive(d) {
+  held = d; sendDrive();
+  clearInterval(teleTimer); teleTimer = setInterval(sendDrive, 100);
+}
+function sendDrive() {
+  if (!held) return;
+  const [v, w] = speeds(), [a, b] = dirs[held];
+  post('/api/cmd_vel', { v: a * v, w: b * w * (a ? 0.6 : 1) });
+}
+function endDrive() { if (!held) return; held = null; clearInterval(teleTimer); post('/api/stop'); }
+document.querySelectorAll('.pad button[data-d]').forEach((btn) => {
+  btn.addEventListener('pointerdown', (e) => { btn.setPointerCapture(e.pointerId); startDrive(btn.dataset.d); });
+  btn.addEventListener('pointerup', endDrive);
+  btn.addEventListener('pointercancel', endDrive);
+});
+$('stopBtn').onclick = () => { held = null; clearInterval(teleTimer); post('/api/stop'); toast('정지'); };
+$('vSlider').oninput = () => $('vVal').textContent = `${parseFloat($('vSlider').value).toFixed(2)} m/s`;
+$('wSlider').oninput = () => $('wVal').textContent = `${parseFloat($('wSlider').value).toFixed(1)} rad/s`;
+
+const keys = new Set();
+const keyDir = () => {
+  const f = keys.has('w') || keys.has('arrowup'), b = keys.has('s') || keys.has('arrowdown');
+  const l = keys.has('a') || keys.has('arrowleft'), r = keys.has('d') || keys.has('arrowright');
+  if (f && l) return 'fl'; if (f && r) return 'fr'; if (f) return 'f'; if (b) return 'b'; if (l) return 'l'; if (r) return 'r';
+  return null;
+};
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
+  const k = e.key.toLowerCase();
+  if (k === ' ') { e.preventDefault(); keys.clear(); $('stopBtn').click(); return; }
+  if (!['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) return;
+  e.preventDefault(); keys.add(k);
+  const d = keyDir(); if (d !== held) startDrive(d);
+});
+window.addEventListener('keyup', (e) => {
+  keys.delete(e.key.toLowerCase());
+  const d = keyDir(); if (d) { if (d !== held) startDrive(d); } else endDrive();
+});
+window.addEventListener('blur', () => { keys.clear(); endDrive(); });
+
+// ------------------------------------------------------------------ state polling
+const NAV = { idle: ['Nav2 대기', ''], sending: ['전송 중', 'info'], active: ['주행 중', 'info'], succeeded: ['도착', 'ok'],
+              aborted: ['실패', 'bad'], canceled: ['취소됨', 'warn'], rejected: ['거부됨', 'bad'], unknown: ['알 수 없음', 'warn'] };
+function distCls(v) { return v === null || v === undefined ? '' : v < 0.12 ? 'near' : v < 0.25 ? 'mid' : ''; }
+function setDist(id, v) { const el = $(id); el.textContent = fmt(v); el.className = distCls(v); }
+const pose3 = (p) => p ? `${fmt(p.x)}, ${fmt(p.y)}, ${deg(p.yaw)}` : '—';
+
+function render() {
+  const s = S;
+  $('clock').textContent = `t = ${s.t.toFixed(1)} s`;
+  $('frame').textContent = `frame: ${s.frame}`; $('frame').className = 'pill ' + (s.frame === 'map' ? 'ok' : 'warn');
+  const [label, cls] = NAV[s.nav.status] || NAV.unknown;
+  $('navPill').textContent = s.nav.status === 'idle' ? 'Nav2 대기' : `Nav2 ${label}`; $('navPill').className = 'pill ' + cls;
+
+  const sc = s.scan;
+  setDist('rFront', sc && sc.front); setDist('rBack', sc && sc.back); setDist('rLeft', sc && sc.left); setDist('rRight', sc && sc.right);
+  $('rMin').innerHTML = sc && sc.min !== null ? `최소 <span class="${distCls(sc.min)}">${fmt(sc.min)}</span><br>${sc.min_deg}°` : '최소 —';
+
+  $('poseLabel').textContent = `추정 위치 (${s.frame})`;
+  $('pose').textContent = pose3(s.pose);
+  $('gtBtn').style.display = s.gt ? '' : 'none';
+  $('odom').textContent = pose3(s.odom);
+  $('gt').textContent = pose3(s.gt);
+  if (s.gt && s.pose && s.frame === 'map') {
+    const e = Math.hypot(s.gt.x - s.pose.x, s.gt.y - s.pose.y);
+    let a = Math.abs(s.gt.yaw - s.pose.yaw); a = Math.min(a, 2 * Math.PI - a);
+    $('err').innerHTML = `<span class="${e > 0.1 ? 'near' : e > 0.05 ? 'mid' : ''}">${(e * 100).toFixed(1)} cm</span>, ${deg(a)}`;
+  } else $('err').textContent = '—';
+  $('vel').textContent = s.odom ? `${fmt(s.odom.v)} m/s, ${fmt(s.odom.w)} rad/s` : '—';
+  $('cmd').textContent = `${fmt(s.cmd.v)} m/s, ${fmt(s.cmd.w)} rad/s${s.teleop ? ' (수동)' : ''}`;
+  $('wheels').textContent = s.wheels ? `${fmt(s.wheels.l_vel, 1)} / ${fmt(s.wheels.r_vel, 1)} rad/s` : '—';
+  $('wheelPos').textContent = s.wheels ? `${(s.wheels.l_pos / (2 * Math.PI)).toFixed(1)} / ${(s.wheels.r_pos / (2 * Math.PI)).toFixed(1)} 바퀴` : '—';
+
+  const n = s.nav;
+  $('navState').textContent = label;
+  $('navGoal').textContent = n.goal ? `${fmt(n.goal.x)}, ${fmt(n.goal.y)}` : '—';
+  $('navDist').textContent = n.distance !== null ? `${fmt(n.distance)} m / ${fmt(n.eta, 0)} s` : '—';
+  $('navTime').textContent = n.time !== null ? `${fmt(n.time, 1)} s / ${n.recoveries}회` : '—';
+
+  const names = { scan: '라이다', odom: '오돔', camera: '카메라', joint_states: '바퀴', map: '맵', plan: '경로' };
+  $('rates').innerHTML = Object.entries(names).map(([k, nm]) => {
+    const hz = s.rates[k], age = s.ages[k];
+    const val = (k === 'map' || k === 'plan') ? (age === null ? '—' : `${age}s 전`) : hz.toFixed(1);
+    const c = (k === 'map' || k === 'plan') ? '' : (hz > 0 ? '' : 'near');
+    return `<div><span>${nm}</span><b class="${c}">${val}</b></div>`;
+  }).join('');
+  $('camHz').textContent = `${s.rates.camera.toFixed(1)} Hz`;
+  $('events').innerHTML = s.events.map((e) => `<div>${e.t} <b>${e.msg}</b></div>`).join('');
+}
+
+async function poll() {
+  try {
+    const r = await fetch('/api/state', { cache: 'no-store' });
+    S = await r.json(); failCount = 0;
+    $('conn').textContent = '연결됨'; $('conn').className = 'pill ok';
+    if (S.map && S.map.version !== mapVer) {
+      const img = new Image(); const v = S.map.version;
+      img.onload = () => { mapImg = img; mapVer = v; if (!userView) fitView(); draw(); };
+      img.src = `/api/map.png?v=${v}`; mapVer = v;
+    }
+    if (!view || (!userView && !S.map)) fitView();
+    render(); draw();
+  } catch (e) {
+    if (++failCount > 2) { $('conn').textContent = '연결 끊김'; $('conn').className = 'pill bad'; }
+  }
+  setTimeout(poll, 100);
+}
+$('cam').onerror = () => setTimeout(() => { $('cam').src = '/stream.mjpg?' + Date.now(); }, 1000);
+resize(); poll();
+</script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+# 2m x 2m maze (4x4 grid, 0.5 m cells) with two dead ends at the top right.
+# Boxes: center [x,y,z], full dimensions [x,y,z]. Units: metres.
+#
+#   +---+---+---+---+   y = 0.25
+#   | S     |   |   |
+#   +---+   +   +   +
+#   |       |       |
+#   +   +---+   +   +
+#   |   |       |   |
+#   +   +   +---+   +
+#   |       |     G |
+#   +---+---+---+---+   y = -1.75
+# x = -0.25         x = 1.75
+#
+# The spawn point (0,0) from config/mujoco.yaml is the centre of S, facing +x (the open side).
+# Cell (row r, col c) centre = (0.5*c, -0.5*r).  G = (1.5, -1.5).
+# Walls: 0.05 m thick, 0.25 m high (above the lidar).
+boxes:
+  # Outer walls
+  - {name: wall_north, center: [0.75, 0.25, 0.125], size: [2.05, 0.05, 0.25]}
+  - {name: wall_south, center: [0.75, -1.75, 0.125], size: [2.05, 0.05, 0.25]}
+  - {name: wall_west, center: [-0.25, -0.75, 0.125], size: [0.05, 2.05, 0.25]}
+  - {name: wall_east, center: [1.75, -0.75, 0.125], size: [0.05, 2.05, 0.25]}
+
+  # Inner vertical walls (x = 0.25 / 0.75 / 1.25)
+  - {name: v_x075_r0_1, center: [0.75, -0.25, 0.125], size: [0.05, 1.05, 0.25]}
+  - {name: v_x125_r0, center: [1.25, 0.0, 0.125], size: [0.05, 0.55, 0.25]}
+  - {name: v_x025_r2, center: [0.25, -1.0, 0.125], size: [0.05, 0.55, 0.25]}
+  - {name: v_x125_r2, center: [1.25, -1.0, 0.125], size: [0.05, 0.55, 0.25]}
+  - {name: v_x075_r3, center: [0.75, -1.5, 0.125], size: [0.05, 0.55, 0.25]}
+
+  # Inner horizontal walls (y = -0.25 / -0.75 / -1.25)
+  - {name: h_y025_c0, center: [0.0, -0.25, 0.125], size: [0.55, 0.05, 0.25]}
+  - {name: h_y075_c1, center: [0.5, -0.75, 0.125], size: [0.55, 0.05, 0.25]}
+  - {name: h_y125_c2, center: [1.0, -1.25, 0.125], size: [0.55, 0.05, 0.25]}
