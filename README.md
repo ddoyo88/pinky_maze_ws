@@ -55,6 +55,8 @@ MuJoCo 3D 뷰어 + slam_toolbox + 풀이 노드 + Qt UI 창이 함께 뜨고, �
 4. 카메라 영상에서 초록(HSV)을 찾아 바닥면에 투영해 위치를 추정하고, 보이면 그 위치로 가서 멈춘다.
 5. 프런티어가 3초 연속 없으면 "다 탐색했지만 못 찾음"으로 끝난다.
 
+자세한 동작·계산식·주행 기록·겪은 문제는 [docs/mode2_frontier.md](docs/mode2_frontier.md)에 정리했다.
+
 "처음부터 다시"는 출발 자세로 돌아가 `/slam_toolbox/reset`으로 맵을 지우고 다시 탐색한다.
 서비스: `/maze_explorer/{start,pause,restart}` · 상태: `/maze_explorer/state`(JSON)
 
