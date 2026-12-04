@@ -30,6 +30,7 @@ import rclpy
 from action_msgs.msg import GoalStatus
 from nav2_msgs.action import NavigateToPose
 from nav2_msgs.srv import ClearEntireCostmap
+from geometry_msgs.msg import Twist
 from nav_msgs.msg import OccupancyGrid
 from rclpy.action import ActionClient
 from rclpy.node import Node
@@ -64,6 +65,7 @@ class FrontierExplorer(Node):
         self.min_cluster = p('min_cluster', 0.10).value        # m of frontier length
         self.goal_px = p('goal_min_pixels', 120).value         # green pixels needed to trust a detection
         self.goal_reached = p('goal_reached', 0.12).value
+        self.blind_radius = p('blind_radius', 0.12).value      # frontier cells this close to the robot are ignored
 
         self.tf = Buffer()
         self.tf_listener = TransformListener(self.tf, self)
@@ -74,6 +76,7 @@ class FrontierExplorer(Node):
         self.create_subscription(CameraInfo, '/camera/camera_info', self.on_info, qos_profile_sensor_data)
         self.create_subscription(LaserScan, '/scan', self.on_scan, qos_profile_sensor_data)
         self.state_pub = self.create_publisher(String, '/maze_explorer/state', 10)
+        self.cmd_pub = self.create_publisher(Twist, '/cmd_vel', 10)
         self.nav = ActionClient(self, NavigateToPose, 'navigate_to_pose')
         self.slam_reset = self.create_client(Reset, '/slam_toolbox/reset')
         self.clear_clients = [self.create_client(ClearEntireCostmap, f'/{n}/clear_entirely_{n}')
@@ -90,6 +93,7 @@ class FrontierExplorer(Node):
         self.reset_run()
         self.create_timer(1.0, self.plan_step)
         self.create_timer(0.1, self.track)
+        self.create_timer(0.05, self.spin_step)
         self.create_timer(0.2, self.publish_state)
 
     # ------------------------------------------------------------------ run state
@@ -106,6 +110,8 @@ class FrontierExplorer(Node):
         self.blacklist = []
         self.fails = []              # [x, y] of failed Nav2 goals; 2 failures near a spot -> blacklist
         self.empty_checks = 0
+        self.spun = False            # looked around once since the last frontier goal
+        self.spin_until = None
         self.tile = None             # {'x', 'y', 'px', 't'}
         self.tile_fails = 0
         self.trail = []
@@ -200,11 +206,12 @@ class FrontierExplorer(Node):
         near_unknown = cv2.dilate(unknown.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
         near_wall = cv2.dilate(occ.astype(np.uint8), k(max(1, round(self.wall_ignore / res)))) > 0
         frontier = free & near_unknown & ~near_wall
-        # the lidar cannot see within range_min of itself: unknown cells around the robot are its own
-        # blind spot, not unexplored space
+        # the lidar cannot see within range_min (5 cm) of itself: unknown cells under the robot are its own
+        # blind spot, not unexplored space. Keep this small: a larger radius hides a real opening the
+        # robot is standing at.
         yy, xx = np.ogrid[:a.shape[0], :a.shape[1]]
         prr, prc = (pose[1] - oy) / res, (pose[0] - ox) / res
-        frontier &= (yy - prr) ** 2 + (xx - prc) ** 2 > (0.25 / res) ** 2
+        frontier &= (yy - prr) ** 2 + (xx - prc) ** 2 > (self.blind_radius / res) ** 2
         # where the robot fits: free and at least robot_radius from walls
         clearance = cv2.distanceTransform((~occ).astype(np.uint8), cv2.DIST_L2, 5) * res
         passable = free & (clearance >= self.robot_radius)
@@ -233,7 +240,11 @@ class FrontierExplorer(Node):
                     dist[nr, nc] = d0 + w
                     q.append((nr, nc))
 
-        n, labels = cv2.connectedComponents(frontier.astype(np.uint8), connectivity=8)
+        # lidar rays that graze an opening leave free cells sprinkled among unknown ones: group frontier
+        # cells up to 2 cells apart so such an opening counts as one cluster instead of many tiny ones
+        n, labels = cv2.connectedComponents(cv2.dilate(frontier.astype(np.uint8), np.ones((3, 3), np.uint8)),
+                                            connectivity=8)
+        labels[~frontier] = 0
         clusters = []
         for i in range(1, n):
             ys, xs = np.nonzero(labels == i)
@@ -363,6 +374,7 @@ class FrontierExplorer(Node):
             return
 
         if self.tile is not None:
+            self.spin_until = None
             if self.phase != 'to_goal':
                 self.phase = 'to_goal'
                 self.cancel_goal()
@@ -383,19 +395,44 @@ class FrontierExplorer(Node):
                 return
             if alive:  # 20 s without getting there
                 self.blacklist.append(self.target)
+        if self.spin_until is not None:
+            if not self.frontiers:
+                return
+            self.spin_until = None  # spinning revealed something: go there
+            self.cmd_pub.publish(Twist())
         if not self.frontiers:
-            # the map updates about once a second: only give up after 3 empty checks in a row
+            # the map updates about once a second: only act after 3 empty checks in a row
             self.empty_checks += 1
             self.msg = f'남은 프런티어 없음 · 확인 {self.empty_checks}/3'
-            if self.empty_checks >= 3:
-                self.cancel_goal()
-                return self.finish(False)
-            return
+            if self.empty_checks < 3:
+                return
+            self.cancel_goal()
+            if not self.spun:
+                # the lidar may have seen an opening only edge-on (e.g. right after the start): turn once
+                # on the spot and look again before deciding everything has been seen
+                self.spun, self.empty_checks = True, 0
+                self.spin_until = self.now() + 2 * math.pi / 0.8 + 1.0
+                self.msg = '프런티어 없음 → 제자리 한 바퀴 돌며 다시 확인'
+                self.get_logger().info(self.msg)
+                return
+            return self.finish(False)
         self.empty_checks = 0
+        self.spun = False
         best = self.frontiers[0]
         self.send_goal(best['goal'], 'frontier', pose)
         self.msg = (f"프런티어 {len(self.frontiers)}개 → 가장 가까운 곳 ({best['goal'][0]:.2f}, {best['goal'][1]:.2f}), "
                     f"경로 {best['cost'] + 0.5 * min(best['n'] * self.map.info.resolution, 0.4):.2f} m")
+
+    def spin_step(self):
+        if self.spin_until is None:
+            return
+        if self.phase not in ('exploring', 'to_goal') or self.now() >= self.spin_until:
+            self.spin_until = None
+            self.cmd_pub.publish(Twist())
+            return
+        cmd = Twist()
+        cmd.angular.z = 0.8
+        self.cmd_pub.publish(cmd)
 
     def track(self):
         pose = self.pose()

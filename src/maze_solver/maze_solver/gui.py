@@ -22,6 +22,8 @@ from std_msgs.msg import String
 from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformListener
 
+from .record import FfmpegWriter, RunClip
+
 BG, PANEL, LINE, TEXT, MUTED = '#0f1216', '#171b21', '#2a313b', '#e6e9ee', '#8b95a3'
 ACCENT, OK, WARN, BAD = '#4cc2ff', '#3ecf8e', '#f5b942', '#ff5d5d'
 START_COLOR, GOAL_COLOR = '#ff3b3b', '#2ee66b'
@@ -40,6 +42,7 @@ class RosSide(Node):
     def __init__(self):
         super().__init__('maze_gui')
         self.mode = self.declare_parameter('mode', 'flood').value
+        self.record = self.declare_parameter('record', '').value  # mp4 path: record this window for one run
         self.state = None
         self.plan = []
         self.green_px = 0
@@ -454,6 +457,29 @@ class Window(QMainWindow):
 
         self.timer = QTimer(self); self.timer.timeout.connect(self.tick); self.timer.start(30)
         self.slow = QTimer(self); self.slow.timeout.connect(self.measure); self.slow.start(1000)
+        self.clip = self.writer = None
+        if ros.record:
+            self.clip, self.rec_size = RunClip(30), (1280, 780)
+            self.setFixedSize(*self.rec_size)
+            self.rec_timer = QTimer(self); self.rec_timer.timeout.connect(self.record_frame); self.rec_timer.start(15)
+
+    def record_frame(self):
+        """Grab this window once per 1/30 s of simulation time while the run is on (see record.py)."""
+        st = self.ros.state
+        n = self.clip.frames_due(self.ros.get_clock().now().nanoseconds * 1e-9, st and st['phase'])
+        if n:
+            if self.writer is None:
+                self.writer = FfmpegWriter(self.ros.record, *self.rec_size, 30)
+                self.ros.get_logger().info('recording window')
+            img = self.grab().toImage().scaled(*self.rec_size).convertToFormat(QImage.Format_RGB888)
+            w, h = img.width(), img.height()
+            arr = np.frombuffer(img.constBits().asstring(img.bytesPerLine() * h), np.uint8)
+            self.writer.write(arr.reshape(h, img.bytesPerLine())[:, :w * 3].reshape(h, w, 3), n)
+        if self.clip.finished and self.writer is not None:
+            self.writer.close()
+            self.writer = None
+            self.rec_timer.stop()
+            self.ros.get_logger().info(f'saved {self.ros.record} ({self.clip.duration:.1f} s)')
 
     def on_reply(self, ok, message):
         self.reply.setText(('✓ ' if ok else '✗ ') + message)
@@ -511,6 +537,8 @@ def main():
     signal.signal(signal.SIGINT, lambda *_: app.quit())
     signal.signal(signal.SIGTERM, lambda *_: app.quit())
     code = app.exec_()
+    if w.writer is not None:
+        w.writer.close()
     ros.destroy_node()
     rclpy.try_shutdown()
     sys.exit(code)

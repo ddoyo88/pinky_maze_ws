@@ -23,6 +23,7 @@ setup(
             'solver = maze_solver.solver:main',
             'gui = maze_solver.gui:main',
             'explorer = maze_solver.explorer:main',
+            'record_mujoco = maze_solver.recorder:main',
         ],
     },
 )
