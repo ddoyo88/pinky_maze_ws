@@ -8,3 +8,12 @@ __pycache__/
 *.egg-info/
 # editor (VS Code C++ index is >1 GB)
 .vscode/
+
+# rosbag 기록 (대용량, 가이드: 저장소 제외)
+rosbag2_*/
+*.db3
+*.mcap
+*.bag
+# 모델 가중치
+*.pt
+*.onnx
